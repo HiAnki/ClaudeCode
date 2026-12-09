@@ -1,3 +1,6 @@
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.core.JsonValue;
@@ -5,10 +8,14 @@ import com.openai.models.FunctionDefinition;
 import com.openai.models.FunctionParameters;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
+import com.openai.models.chat.completions.ChatCompletionMessageToolCall;
 import com.openai.models.chat.completions.ChatCompletionTool;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public class Main {
     public static void main(String[] args) {
@@ -31,6 +38,7 @@ public class Main {
         String model = System.getenv("OPENROUTER_MODEL");
         if (model == null || model.isEmpty()) {
             model = "anthropic/claude-haiku-4.5";
+//            model = "meta/muse-ember-1.1:free";
         }
 
         if (apiKey == null || apiKey.isEmpty()) {
@@ -80,6 +88,41 @@ public class Main {
         if (response.choices().isEmpty()) {
             throw new RuntimeException("no choices in response");
         }
+
+        if (response.choices().get(0).message().toolCalls() == null || response.choices().get(0).message().toolCalls().isEmpty()) {
+            System.out.println(response.choices().get(0).message().content().orElse(""));
+            return;
+        }
+
+        List<ChatCompletionMessageToolCall> toolCalls = response.choices().get(0).message().toolCalls().get();
+
+        ChatCompletionMessageToolCall.Function functionField = toolCalls.get(0).function();
+
+        String functionName = functionField.name();
+        String functionArguments = functionField.arguments();
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        JsonNode objectNode;
+        try {
+            objectNode = objectMapper.readTree(functionArguments);
+        } catch (JsonProcessingException e) {
+            throw new RuntimeException(e);
+        }
+
+        if (functionName == null || !functionName.equals("read")) {
+            throw new RuntimeException("Unexpected function name: " + functionName);
+        }
+        String filePath = objectNode.get("file_path").asText();
+
+        String fileContents;
+        try {
+            fileContents = Files.readString(Path.of(filePath));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+
+        System.out.println(fileContents);
+
 
         // You can use print statements as follows for debugging, they'll be visible when running tests.
         System.err.println("Logs from your program will appear here!");
